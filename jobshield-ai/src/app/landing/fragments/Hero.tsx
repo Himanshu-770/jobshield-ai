@@ -48,7 +48,7 @@ export default function Hero() {
             className="mt-4 max-w-lg text-sm leading-6 sm:mt-5 sm:text-base"
             style={{ color: "var(--text-secondary)" }}
           >
-            Analyze job postings, recruiter details and screenshots to detect
+            Analyze job postings and recruiter details to detect
             potential scams before sharing money or personal information.
           </p>
 

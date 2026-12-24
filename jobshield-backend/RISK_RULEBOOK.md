@@ -1,4 +1,4 @@
-# JobShield Risk Rulebook v2.4
+# JobShield Risk Rulebook v2.5
 
 JobShield produces an explainable screening score, not a probability, legal finding, or proof that an employer is fraudulent. Each score item should show its evidence and source.
 
@@ -6,6 +6,7 @@ JobShield produces an explainable screening score, not a probability, legal find
 
 - The final score is the sum of matched fixed-rule evidence, capped public-research findings, and capped profile-completeness gaps, limited to 0–100.
 - The LLM's numeric `scam_risk_score` is **not used** to calculate the final score.
+- Model-generated indicators, company legitimacy opinions, and company-role fit opinions never trigger or change score items. Fixed rules are matched directly against posting text, user-reported experience, and identity-matched public source excerpts.
 - Positive signals are shown as context but **never subtract points** or cancel risk evidence.
 - Each fixed rule contributes at most once per analysis. Repeated copies of the same issue do not stack.
 - For the same normalized job fields, research sources, and follow-up evidence, the same rules produce the same score.

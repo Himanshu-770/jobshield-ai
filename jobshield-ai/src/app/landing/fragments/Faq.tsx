@@ -14,12 +14,12 @@ const faqs = [
   {
     question: "How does JobShield AI analyze a job?",
     answer:
-      "JobShield AI analyzes information such as job descriptions, company details, recruiter information, URLs, and screenshots to identify suspicious patterns and potential scam indicators.",
+      "JobShield AI analyzes job descriptions, company details, recruiter information, and public job URLs to identify suspicious patterns and potential scam indicators.",
   },
   {
     question: "What information can I submit for analysis?",
     answer:
-      "You can submit job details, job posting URLs, or screenshots of job postings and recruiter messages for analysis.",
+      "You can submit job details or a public job posting URL for analysis.",
   },
   {
     question: "How long does an analysis take?",

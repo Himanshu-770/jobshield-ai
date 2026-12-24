@@ -12,14 +12,14 @@ const steps = [
     number: "01",
     title: "Submit Job Details",
     description:
-      "Paste the job description, URL, company name, recruiter email, or upload a suspicious screenshot.",
+      "Paste job details or a public posting URL, including the company name and recruiter email when available.",
     icon: ClipboardCheck,
   },
   {
     number: "02",
     title: "Extract & Process",
     description:
-      "OCR extracts text from screenshots while job information is cleaned and prepared for analysis.",
+      "Job details are cleaned and prepared for rule based analysis.",
     icon: ScanText,
   },
   {

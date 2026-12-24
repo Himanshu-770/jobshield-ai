@@ -4,7 +4,7 @@ JobShield helps job seekers screen a job opportunity, inspect supporting evidenc
 
 ## What it does
 
-- Analyze job details, a public job URL, or a job screenshot.
+- Analyze job details or a public job URL.
 - Show a 0–100 evidence score with source-linked findings, company verification gaps, public review results, and next steps.
 - Re-score relevant risks when a user adds hiring experience in the investigation chat.
 - Save reports and chat history to the signed-in user's account so they can resume after signing out and back in.
@@ -22,7 +22,7 @@ See the repository [README](../README.md) for frontend, API, MongoDB, Ollama, an
 | `/landing` | Product overview |
 | `/auth/signup`, `/auth/login` | Account access |
 | `/dashboard` | Saved analysis overview |
-| `/analyze` | Submit job details, URL, or screenshot |
+| `/analyze` | Submit job details or URL |
 | `/analyze/result?id=<analysis-id>` | Evidence report and persistent follow-up chat |
 | `/history` | Search saved investigations |
 | `/profile` | Account profile |

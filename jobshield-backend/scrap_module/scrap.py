@@ -1,4 +1,4 @@
-from playwright.sync_api import sync_playwright
+﻿from playwright.sync_api import sync_playwright
 import requests
 import json
 import os
@@ -21,25 +21,15 @@ sys.stderr.reconfigure(encoding="utf-8")
 # ============================================================
 
 URL = sys.argv[1]
-OLLAMA_CHAT_URL = os.getenv("OLLAMA_CHAT_URL", "https://ollama.com/api/chat")
 OLLAMA_WEB_SEARCH_URL = os.getenv("OLLAMA_WEB_SEARCH_URL", "https://ollama.com/api/web_search")
-
-MODEL = os.getenv("OLLAMA_MODEL", "gemma4:31b-cloud")
+GROQ_CHAT_URL = os.getenv("GROQ_CHAT_URL", "https://api.groq.com/openai/v1/chat/completions")
+MODEL = os.getenv("GROQ_MODEL", "openai/gpt-oss-20b")
 MAX_OUTPUT_TOKENS = max(256, min(4096, int(os.getenv("OLLAMA_NUM_PREDICT", "2048"))))
-
+GROQ_KEYS = [key for key in (os.getenv("GROQ_API_KEY"), os.getenv("GROQ_API_KEY_2")) if key]
 OLLAMA_API_KEY = os.getenv("OLLAMA_API", "")
-
-
-if not OLLAMA_API_KEY:
-    raise RuntimeError(
-        "OLLAMA_API_KEY was not provided."
-    )
-
-
-HEADERS = {
-    "Authorization": f"Bearer {OLLAMA_API_KEY}",
-    "Content-Type": "application/json"
-}
+if not GROQ_KEYS:
+    raise RuntimeError("GROQ_API_KEY or GROQ_API_KEY_2 was not provided.")
+HEADERS = {"Authorization": f"Bearer {OLLAMA_API_KEY}", "Content-Type": "application/json"}
 HTTP = requests.Session()
 HTTP.mount("https://", HTTPAdapter(pool_connections=8, pool_maxsize=8))
 
@@ -245,10 +235,10 @@ SCAM_INDICATOR_WEIGHTS = {
 
 
 # ============================================================
-# Helper: Ollama Chat
+# Helper: Groq Chat
 # ============================================================
 
-def call_ollama_chat(user_prompt, timeout=None):
+def call_groq_chat(user_prompt, timeout=None):
     # Fail quickly when the provider cannot be reached; allow a longer read
     # window for cloud model generation. Requests accepts (connect, read) timeouts.
     connect_timeout = max(3, float(os.getenv("OLLAMA_CONNECT_TIMEOUT_SECONDS", "10")))
@@ -264,25 +254,37 @@ def call_ollama_chat(user_prompt, timeout=None):
                 "content": user_prompt
             }
         ],
-        "stream": False,
-        "format": "json",
-        "think": False,
-        "options": {"num_predict": MAX_OUTPUT_TOKENS}
+        "max_completion_tokens": max(MAX_OUTPUT_TOKENS, 2048),
+        "reasoning_effort": "low",
+        "temperature": 0,
+        "response_format": {"type": "json_object"}
     }
 
     try:
 
-        response = HTTP.post(
-            OLLAMA_CHAT_URL,
-            headers=HEADERS,
-            json=payload,
-            timeout=request_timeout
-        )
+        response = None
+        for key in GROQ_KEYS:
+            for budget in (payload["max_completion_tokens"], min(payload["max_completion_tokens"] * 2, 8192)):
+                payload["max_completion_tokens"] = budget
+                response = HTTP.post(GROQ_CHAT_URL, headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"}, json=payload, timeout=request_timeout)
+                if response.status_code == 429 or response.status_code >= 500:
+                    break
+                if response.status_code == 400:
+                    try:
+                        error_data = response.json().get("error", {})
+                    except (ValueError, AttributeError):
+                        error_data = {}
+                    failed_generation = str(error_data.get("failed_generation", ""))
+                    if error_data.get("code") == "json_validate_failed" and "max completion tokens reached" in failed_generation.lower() and budget < 8192:
+                        continue
+                break
+            if response.status_code != 429 and response.status_code < 500:
+                break
 
     except requests.RequestException as e:
 
         print(
-            f"Ollama request failed: {e}",
+            f"Groq request failed: {e}",
             file=sys.stderr
         )
 
@@ -292,7 +294,7 @@ def call_ollama_chat(user_prompt, timeout=None):
     if response.status_code != 200:
 
         print(
-            "Ollama chat request failed.",
+            "Groq chat request failed.",
             file=sys.stderr
         )
 
@@ -318,7 +320,7 @@ def call_ollama_chat(user_prompt, timeout=None):
     except json.JSONDecodeError:
 
         print(
-            "Ollama returned invalid HTTP JSON:",
+            "Groq returned invalid HTTP JSON:",
             file=sys.stderr
         )
 
@@ -332,12 +334,12 @@ def call_ollama_chat(user_prompt, timeout=None):
 
     try:
 
-        return data["message"]["content"]
+        return data["choices"][0]["message"]["content"]
 
     except KeyError:
 
         print(
-            "Unexpected Ollama response:",
+            "Unexpected Groq response:",
             file=sys.stderr
         )
 
@@ -522,7 +524,7 @@ IMPORTANT RULES:
 
 13. Example:
 
-   "₹30,000 - ₹40,000 a month"
+   "â‚¹30,000 - â‚¹40,000 a month"
 
    under Pay should go into "Salary", not "Stipend".
 
@@ -578,14 +580,14 @@ IMPORTANT RULES:
     company's profile page on the hiring platform itself
     (e.g. an Internshala/Naukri/LinkedIn employer page),
     found in "LINKS FOUND ON PAGE". Do NOT use the company's
-    own official website for this field — that goes in
+    own official website for this field â€” that goes in
     "Company Website".
 
 30. If the posting asks candidates to build/develop a
     complete project, app, feature, or deliverable as part
     of a "selection process", "evaluation", "assignment",
-    or "task round" — especially with no clear payment or
-    stipend mentioned for that specific work — capture this
+    or "task round" â€” especially with no clear payment or
+    stipend mentioned for that specific work â€” capture this
     verbatim (or closely paraphrased) into
     "Other Requirements".
 
@@ -610,12 +612,12 @@ JOB POSTING:
 
 
 print(
-    "Sending job to Ollama for extraction...",
+    "Sending job to Groq for extraction...",
     file=sys.stderr
 )
 
 
-extraction_content = call_ollama_chat(prompt)
+extraction_content = call_groq_chat(prompt)
 
 structured_job = parse_model_json(
     extraction_content,
@@ -945,11 +947,11 @@ RULES:
 9. "Company Platform Profile" must be a URL to the
    company's profile page on a job/hiring platform
    (Internshala, Naukri, LinkedIn, etc.) found in the
-   search results — NOT their own corporate website.
+   search results â€” NOT their own corporate website.
 
 10. "Scam_Pattern_Reports" must be an array of short strings,
     each describing ONE specific complaint pattern found in
-    the search results — for example:
+    the search results â€” for example:
 
     - "Multiple reviewers report being asked to pay for a
       'mandatory certification course' before joining."
@@ -961,7 +963,7 @@ RULES:
     Only include entries describing a SPECIFIC pattern from
     a specific source/context. Do NOT include generic
     negative sentiment (e.g. "bad management", "long hours")
-    — this field is only for financial scams, ghosting after
+    â€” this field is only for financial scams, ghosting after
     a task, bait-and-switch role changes, or similar fraud
     patterns.
 
@@ -987,7 +989,7 @@ SEARCH RESULTS:
     )
 
 
-    enrichment_content = call_ollama_chat(
+    enrichment_content = call_groq_chat(
         enrichment_prompt
     )
 
@@ -1068,307 +1070,12 @@ print(
 )
 
 
-scam_analysis_prompt = f"""
-
-You are a job scam risk analysis system.
-
-You must analyze the supplied job information and identify
-evidence that increases or decreases the likelihood that the
-job or company is fraudulent.
-
-You must detect the FULL RANGE of common job/internship scam
-patterns — not only one type. This includes (but is not
-limited to):
-
-- Classic upfront-payment scams (recruitment fees, security
-  deposits, equipment payments, crypto payments).
-
-- Paid "training" or paid certification scams, where a
-  candidate is told they must pay for a course, certification,
-  or third-party training program as a condition of getting
-  or keeping the internship/job.
-
-- Unpaid "evaluation project" scams, where a candidate is
-  asked to build a full project, app, or deliverable as part
-  of a "selection process" and the company then stops
-  responding (ghosting) after the work is submitted.
-
-- Bait-and-switch role changes, where the candidate is hired
-  for one role/title and then assigned different work after
-  joining, or the job description is vague/shifting in a way
-  that suggests the real role differs from what was posted.
-
-- Other classic patterns: fake checks, money-transfer jobs,
-  package-reshipping jobs, referral/pyramid recruitment
-  schemes, guaranteed income/job claims, no-interview direct
-  joining, urgency pressure, unsolicited contact, contact via
-  WhatsApp/Telegram only, personal (non-corporate) email used
-  for official communication, company impersonation, and
-  suspicious domains.
-
-You MUST reason using the supplied fields and weights.
-
-IMPORTANT:
-
-The weights represent the strength with which evidence from
-a field SHOULD influence scam-risk reasoning.
-
-They are NOT probabilities.
-
-A weight of 10 does NOT mean a field is always suspicious.
-
-A missing field is NOT automatically suspicious.
-
-Do not treat Remote, high salary, limited reviews, or a young
-company as proof of fraud by themselves.
-
-You must consider multiple independent signals.
-
-Use evidence rather than assumptions.
-
-Do NOT invent evidence.
-
-When an indicator is not supported by the available
-information, set its value to null.
-
-When an indicator is clearly supported, set its value to true.
-
-When the available evidence clearly indicates the indicator
-does not exist, set it to false.
-
-Evidence for "Paid_Training_Or_Course_Required",
-"Certification_Fee_Required", and
-"Mandatory_Third_Party_Course_Required" should generally come
-from the job posting text itself (e.g. "Other Requirements",
-"Job Description") — set these to true only if the posting
-explicitly mentions candidates paying for training,
-certification, or a course as a condition of the role.
-
-Evidence for "Unpaid_Full_Project_As_Evaluation" can come from
-the job posting text (an explicit ask to build a full
-project/deliverable as part of selection, with no mention of
-payment) and/or from "Scam_Pattern_Reports".
-
-Evidence for "Task_Then_No_Response_Reported" and
-"Bait_And_Switch_Role_Change_Reported" can ONLY reasonably
-come from "Scam_Pattern_Reports", since these are post-hire
-behaviors that cannot be observed in the posting itself.
-
-Treat "Scam_Pattern_Reports" evidence as weaker than evidence
-found directly in the job posting, since reviews can be
-outdated, biased, exaggerated, or fabricated. A single
-unverified complaint should raise risk_level by at most one
-tier (e.g. LOW -> MEDIUM), not push it directly to HIGH or
-CRITICAL, unless multiple independent reports describe the
-same specific pattern, or the pattern is corroborated by
-something in the posting itself.
-
-
-============================================================
-FIELD SCAM-RISK WEIGHTS
-============================================================
-
-{json.dumps(SCAM_RISK_WEIGHTS, indent=4)}
-
-
-============================================================
-EXPLICIT SCAM INDICATOR WEIGHTS
-============================================================
-
-{json.dumps(SCAM_INDICATOR_WEIGHTS, indent=4)}
-
-
-============================================================
-EXPLICIT SCAM INDICATORS
-============================================================
-
-{json.dumps(SCAM_INDICATOR_SCHEMA, indent=4)}
-
-
-============================================================
-SCORING GUIDANCE
-============================================================
-
-Use the weights as evidence strength.
-
-Consider:
-
-- severity of the indicator
-- reliability of the evidence
-- number of independent indicators
-- whether indicators reinforce one another
-- whether evidence comes from the actual job posting
-- whether company information can be independently verified
-
-Do NOT simply add every weight together.
-
-Do NOT produce a high score solely because the company
-has little online presence.
-
-Do NOT produce a high score solely because the job is remote.
-
-Do NOT produce a high score solely because the salary is high.
-
-Strong indicators such as:
-
-- requesting money from applicants
-- recruitment fees
-- security deposits
-- equipment payment
-- cryptocurrency payment
-- financial information requests
-- paid training/certification required
-- task scams
-- money-transfer jobs
-- package reshipping
-- company impersonation
-- suspicious domains
-- fake checks
-- guaranteed jobs/income combined with suspicious conditions
-- corroborated reports of ghosting after an evaluation task
-- corroborated reports of role bait-and-switch
-
-should have much stronger influence than weak contextual signals.
-
-============================================================
-RISK LEVEL GUIDANCE
-============================================================
-
-LOW:
-Little or no meaningful evidence of scam behavior.
-
-MEDIUM:
-Some suspicious signals exist, but the evidence is not
-strong enough to conclude that the opportunity is probably
-fraudulent.
-
-HIGH:
-Multiple meaningful scam indicators exist or one extremely
-strong indicator is present.
-
-CRITICAL:
-There is extremely strong evidence of fraud, such as
-requests for payment/crypto, fake-check behavior, money
-transfer schemes, task scams, or strong evidence of
-impersonation.
-
-
-============================================================
-OUTPUT FORMAT
-============================================================
-
-Return ONLY valid JSON.
-
-The output must have EXACTLY this structure:
-
-{{
-    "scam_risk_score": 0,
-    "risk_level": "LOW",
-    "confidence": 0.0,
-    "company_job_fit": {{"status": "unknown", "evidence": ""}},
-    "triggered_indicators": [
-        {{
-            "indicator": "",
-            "weight": 0,
-            "evidence": ""
-        }}
-    ],
-    "positive_legitimacy_signals": [],
-    "verification": {{
-        "company_exists": null,
-        "official_domain_verified": null,
-        "job_found_on_official_careers_page": null,
-        "registration_verified": null
-    }},
-    "reasoning_summary": "",
-    "decision": "APPLY"
-}}
-
-
-============================================================
-RULES FOR OUTPUT
-============================================================
-
-1. scam_risk_score must be an integer from 0 to 100.
-
-2. risk_level must be one of:
-
-   LOW
-   MEDIUM
-   HIGH
-   CRITICAL
-
-3. confidence must be between 0 and 1.
-
-4. triggered_indicators must contain ONLY indicators
-   supported by evidence.
-
-5. Every triggered indicator must include concise evidence,
-   and should note whether that evidence came from the job
-   posting itself or from external reports/reviews.
-
-6. Do not fabricate evidence.
-
-7. positive_legitimacy_signals should contain evidence
-   supporting legitimacy, with at most four concise items.
-
-8. verification fields should be null when they cannot
-   be established.
-
-9. company_job_fit.status must be "match", "mismatch", or
-   "unknown". Use mismatch only when the supplied company
-   business-profile evidence clearly conflicts with the job
-   function. Missing or weak evidence means unknown. Cite
-   both the business and job evidence in the evidence field.
-
-9. "decision" must be one of:
-
-   APPLY
-   APPLY_WITH_CAUTION
-   DO_NOT_APPLY
-
-10. DO_NOT_APPLY should generally be used for HIGH or
-    CRITICAL risk, especially when strong fraud indicators
-    exist.
-
-11. APPLY_WITH_CAUTION should generally be used for
-    MEDIUM risk.
-
-12. APPLY can generally be used for LOW risk when there
-    are no major unresolved concerns.
-
-13. The risk score is a risk assessment, NOT proof of fraud.
-
-14. reasoning_summary must be at most two short sentences.
-
-15. triggered_indicators should include only distinct,
-    evidence-backed findings. Do not repeat the same signal
-    under different names.
-
-14. Do not claim certainty that a company is fraudulent
-    unless the provided evidence directly supports that
-    conclusion.
-
-
-============================================================
-JOB INFORMATION
-============================================================
-
-{json.dumps(structured_job, indent=4, ensure_ascii=False)}
-
-"""
-
-
-scam_analysis_content = call_ollama_chat(
-    scam_analysis_prompt,
-    timeout=None
-)
-
-
-scam_analysis = parse_model_json(
-    scam_analysis_content,
-    label="Scam analysis model"
-)
+scam_analysis = {
+    "summary": "The deterministic JobShield rulebook evaluates the supplied posting and research evidence.",
+    "red_flags": [],
+    "positive_signals": [],
+    "recommended_actions": ["Verify the employer and any payment or sensitive data request independently."],
+}
 
 
 # ============================================================

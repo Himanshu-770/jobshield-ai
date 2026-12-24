@@ -3,7 +3,7 @@ type AnalyzeHeaderProps = {
   setActiveTab: (tab: string) => void;
 };
 
-const tabs = ["Job Details", "Job URL", "Screenshot"];
+const tabs = ["Job Details", "Job URL"];
 
 export default function AnalyzeHeader({
   activeTab,
@@ -23,7 +23,7 @@ export default function AnalyzeHeader({
           className="mt-1 text-sm font-semibold"
           style={{ color: "var(--text-secondary)" }}
         >
-          Check a job posting, recruiter details or screenshot for scam
+          Check a job posting, recruiter details or public job URL for risk
           indicators.
         </p>
       </div>

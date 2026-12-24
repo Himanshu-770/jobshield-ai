@@ -18,6 +18,19 @@ type Source = { category?: string; title?: string; url?: string; snippet?: strin
 type Gap = { indicator: string; weight: number; evidence?: string; severity?: string };
 type RecordValue = Record<string, unknown>;
 
+const pendingAnalysisLoads = new Map<string, Promise<JobAnalysis>>();
+function loadAnalysis(id: string): Promise<JobAnalysis> {
+  const pending = pendingAnalysisLoads.get(id);
+  if (pending) return pending;
+  const request = api.get(`/job/${encodeURIComponent(id)}`).then(({ data }) => data.analysis as JobAnalysis);
+  pendingAnalysisLoads.set(id, request);
+  request.then(
+    () => { if (pendingAnalysisLoads.get(id) === request) pendingAnalysisLoads.delete(id); },
+    () => { if (pendingAnalysisLoads.get(id) === request) pendingAnalysisLoads.delete(id); },
+  );
+  return request;
+}
+
 const text = (value: unknown) => typeof value === "string" ? value.trim() : "";
 const list = (value: unknown): string[] => Array.isArray(value) ? value.map((item) => typeof item === "string" ? item.trim() : "").filter(Boolean) : [];
 function httpUrl(value: unknown): string | null {
@@ -43,19 +56,20 @@ export default function AnalysisResult() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [showAllSources, setShowAllSources] = useState(false);
+  const cachedRulebookVersion = (current?.scam_analysis.risk_rulebook as RecordValue | undefined)?.version;
 
   useEffect(() => {
     let active = true;
     const id = new URLSearchParams(window.location.search).get("id");
-    const cachedRulebookVersion = (current?.scam_analysis.risk_rulebook as RecordValue | undefined)?.version;
-    if (current && current.id === id && cachedRulebookVersion === "2.4") { setAnalysis(current); setLoading(false); return () => { active = false; }; }
+    if (current && current.id === id && cachedRulebookVersion === "2.5") { setAnalysis(current); setLoading(false); return () => { active = false; }; }
     if (!id) { setError("No analysis was selected. Analyze a job to create a report."); setLoading(false); return () => { active = false; }; }
-    api.get(`/job/${encodeURIComponent(id)}`).then(({ data }) => {
-      if (active) { setAnalysis(data.analysis); setCurrent(data.analysis); }
+    if (analysis?.id === id) { setLoading(false); return () => { active = false; }; }
+    loadAnalysis(id).then((result) => {
+      if (active) { setAnalysis(result); setCurrent(result); setLoading(false); }
     }).catch((err) => { if (active) setError(apiErrorMessage(err, "Could not load this analysis")); })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, [current, setCurrent]);
+  }, [analysis?.id, current, cachedRulebookVersion, setCurrent]);
 
   const report = (analysis?.scam_analysis || {}) as RecordValue;
   const job = (analysis?.job || {}) as RecordValue;
@@ -117,7 +131,7 @@ export default function AnalysisResult() {
           </div>
           <div className="grid gap-3 border-t px-5 py-4 sm:grid-cols-3 sm:px-7" style={{ borderColor: "var(--border)", backgroundColor: "color-mix(in srgb, var(--surface-secondary) 55%, transparent)" }}>
             <Metric icon={<ShieldAlert size={15} />} label="Risk signals" value={String(signalFindings.length)} />
-            <Metric icon={<TriangleAlert size={15} />} label="Verification gaps" value={`${gaps.length} · +${gapPoints} pts`} />
+            <Metric icon={<TriangleAlert size={15} />} label="Missing information" value={`${gaps.length} gaps · +${gapPoints} uncertainty pts`} />
             <Metric icon={<Globe2 size={15} />} label="Research sources" value={String(sourcesByCategory.length)} />
           </div>
         </Panel>
@@ -135,7 +149,7 @@ export default function AnalysisResult() {
       <section className="mt-5 grid gap-5 xl:grid-cols-[1.15fr_0.85fr]">
         <Panel>
           <Heading icon={<ListChecks size={18} />} note="Missing company and job-posting details add capped uncertainty points; they are not proof of fraud.">Profile completeness</Heading>
-          {gaps.length ? <div className="mb-4 flex items-start gap-3 rounded-xl border border-amber-400/20 bg-amber-400/[0.06] p-4"><BadgeAlert size={18} className="mt-0.5 shrink-0 text-amber-400" /><div><p className="text-sm font-semibold">{gaps.length} important detail{gaps.length === 1 ? " is" : "s are"} missing or unconfirmed <span className="text-amber-300">(+{gapPoints} points)</span></p><p className="mt-1 text-xs leading-5" style={{ color: "var(--text-secondary)" }}>Missing details increase uncertainty according to their importance. They are not proof of fraud, so they cannot alone create a critical risk finding.</p></div></div> : <div className="mb-4 flex items-start gap-3 rounded-xl border border-emerald-500/20 bg-emerald-500/[0.06] p-4"><CircleCheck size={18} className="mt-0.5 shrink-0 text-emerald-400" /><div><p className="text-sm font-semibold">No weighted profile gaps found</p><p className="mt-1 text-xs" style={{ color: "var(--text-secondary)" }}>The checked details were present in structured profile information. Search-result candidates are not treated as verified company details.</p></div></div>}
+          {gaps.length ? <div className="mb-4 flex items-start gap-3 rounded-xl border border-amber-400/20 bg-amber-400/[0.06] p-4"><BadgeAlert size={18} className="mt-0.5 shrink-0 text-amber-400" /><div><p className="text-sm font-semibold">{gaps.length} detail{gaps.length === 1 ? " is" : "s are"} missing or unconfirmed <span className="text-amber-300">(+{gapPoints} uncertainty points)</span></p><p className="mt-1 text-xs leading-5" style={{ color: "var(--text-secondary)" }}>These points measure what could not be verified; they are not scam findings. Company verification gaps add at most 25 points, and missing job-posting details add at most 12. Filling in a gap may reduce the uncertainty adjustment, but does not cancel any risk signals.</p></div></div> : <div className="mb-4 flex items-start gap-3 rounded-xl border border-emerald-500/20 bg-emerald-500/[0.06] p-4"><CircleCheck size={18} className="mt-0.5 shrink-0 text-emerald-400" /><div><p className="text-sm font-semibold">No weighted information gaps found</p><p className="mt-1 text-xs" style={{ color: "var(--text-secondary)" }}>The checked details were present in structured profile information. Search-result candidates are not treated as verified company details.</p></div></div>}
           <div className="space-y-2">{gaps.length ? gaps.map((gap, index) => <div key={`${gap.indicator}-${index}`} className="flex items-start justify-between gap-4 rounded-xl border px-3.5 py-3" style={{ borderColor: "var(--border)" }}><div><div className="flex flex-wrap items-center gap-2"><p className="text-sm font-medium">{gap.indicator}</p><span className="rounded-full bg-amber-400/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-300">{gap.severity || "medium"} importance</span></div><p className="mt-1 text-xs leading-5" style={{ color: "var(--text-secondary)" }}>{gap.evidence}</p></div><span className="shrink-0 rounded-lg bg-amber-400/10 px-2.5 py-1 text-xs font-semibold text-amber-300">+{gap.weight}</span></div>) : <div className="grid gap-2 sm:grid-cols-2"><ProfileField label="Company website" value={companyWebsite || text(job["Company Website"])} /><ProfileField label="Registration" value={text(job["Company Registration"])} /><ProfileField label="Business profile" value={list(job.Company_Domain_Of_Work).join(", ") || text(job["Company Business Profile"])} /><ProfileField label="Role listing" value={role} /></div>}</div>
           {researchAttempted ? <p className="mt-4 text-[11px]" style={{ color: "var(--text-muted)" }}>Company searches were attempted. Search coverage varies; open the sources below to confirm details.</p> : <p className="mt-4 text-[11px]" style={{ color: "var(--text-muted)" }}>Company research was not run for this record. A company name may not have been supplied.</p>}
         </Panel>
@@ -158,7 +172,7 @@ export default function AnalysisResult() {
         <Panel>
           <Heading icon={<FileSearch size={18} />} note="Weighted evidence points explain how the score was formed.">Risk score breakdown</Heading>
           {findings.length ? <div className="space-y-3">{findings.map((item, index) => { const reducing = item.source === "positive_verification"; const pointColor = reducing ? "#34d399" : item.source === "verification_gap" ? "#fbbf24" : riskColor; return <div key={`${item.indicator}-${index}`} className="rounded-xl border p-3.5" style={{ borderColor: "var(--border)" }}><div className="flex flex-wrap items-center justify-between gap-2"><p className="text-sm font-semibold">{item.indicator}</p><div className="flex items-center gap-2"><span className="text-[10px] uppercase tracking-wide" style={{ color: "var(--text-muted)" }}>{sourceLabel(item.source)}</span><span className="rounded-lg px-2 py-1 text-xs font-bold" style={{ color: pointColor, backgroundColor: `color-mix(in srgb, ${pointColor} 10%, transparent)` }}>{item.weight < 0 ? "−" : "+"}{Math.abs(item.weight)} pts</span></div></div>{item.evidence ? <p className="mt-1.5 text-xs leading-5" style={{ color: "var(--text-secondary)" }}>{item.evidence}</p> : null}<div className="mt-3 h-1.5 overflow-hidden rounded-full" style={{ backgroundColor: "var(--surface-secondary)" }}><div className="h-full rounded-full" style={{ width: `${Math.min(100, item.contributionPercent || 0)}%`, backgroundColor: pointColor }} /></div></div>; })}</div> : <Empty text="No risk signal matched the available evidence." />}
-          <details className="mt-4 rounded-xl border p-4" style={{ borderColor: "var(--border)" }}><summary className="flex cursor-pointer list-none items-center justify-between gap-3 text-sm font-semibold">How JobShield scores an opportunity <ChevronDown size={15} style={{ color: "var(--text-muted)" }} /></summary><div className="mt-3 space-y-2 text-xs leading-5" style={{ color: "var(--text-secondary)" }}><p>JobShield Rulebook v2.4 uses fixed, deterministic rules. The model's numeric score and positive sentiment do not change the final score. Identical extracted job details and research evidence produce the same result. The score is not a probability of fraud.</p><p>Missing company-verification details are capped at 25 points, and missing job-posting details are capped at 12 points. Public research findings share a 20-point cap. Positive signals are displayed as context but never subtract points or cancel risk evidence.</p><p>LOW: 0–19 · MEDIUM: 20–39 · HIGH: 40–59 · CRITICAL: 60+; direct critical evidence is HIGH below 35 and CRITICAL at 35+.</p><p>Missing data is uncertainty, not proof of wrongdoing. Open the evidence above and verify each claim independently.</p></div></details>
+          <details className="mt-4 rounded-xl border p-4" style={{ borderColor: "var(--border)" }}><summary className="flex cursor-pointer list-none items-center justify-between gap-3 text-sm font-semibold">How JobShield scores an opportunity <ChevronDown size={15} style={{ color: "var(--text-muted)" }} /></summary><div className="mt-3 space-y-3 text-xs leading-5" style={{ color: "var(--text-secondary)" }}><p><strong className="text-[var(--text-primary)]">1. Fixed rules set the score.</strong> JobShield Rulebook v2.5 checks the supplied job text and eligible, identity-matched research against defined signals and point values. The AI can summarize evidence, but its score, flags, positive claims, and company-fit opinions never add or remove points.</p><p><strong className="text-[var(--text-primary)]">2. Missing details add uncertainty only.</strong> Company-verification gaps are capped at 25 points total. Missing job-posting details are capped at 12 points total. Public research findings are capped at 20 points total. These caps apply to their groups, not each individual gap.</p><p><strong className="text-[var(--text-primary)]">3. The same evidence gives the same score.</strong> If the job text and research evidence are unchanged, the rules produce the same result. The score is a count of risk signals and verification gaps, not the probability that a company is fraudulent.</p><p><strong className="text-[var(--text-primary)]">4. Risk bands:</strong> LOW 0–19; MEDIUM 20–39; HIGH 40–59; CRITICAL 60–100. A direct critical signal makes the result HIGH below 35 points and CRITICAL at 35 or more.</p><p><strong className="text-[var(--text-primary)]">How to read this report:</strong> Missing information is unknown, not proof of wrongdoing. Review the evidence and sources, then verify claims independently before acting.</p></div></details>
         </Panel>
 
         <div className="space-y-5">

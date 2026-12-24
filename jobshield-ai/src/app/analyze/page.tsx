@@ -24,21 +24,6 @@ export default function Analyze() {
     return () => window.clearInterval(timer);
   }, [loading]);
   const handleAnalyze = async (form: FormData) => {
-    if (activeTab === "Screenshot") {
-      const screenshot = form.get("screenshot");
-      if (!(screenshot instanceof File) || screenshot.size === 0) {
-        setError("Choose a job screenshot before starting the analysis.");
-        return;
-      }
-      if (!["image/png", "image/jpeg", "image/webp"].includes(screenshot.type)) {
-        setError("Use a PNG, JPG, or WEBP image.");
-        return;
-      }
-      if (screenshot.size > 8 * 1024 * 1024) {
-        setError("This screenshot is larger than 8 MB. Choose a smaller image.");
-        return;
-      }
-    }
     setLoading(true);
     setError("");
     try {
@@ -46,10 +31,6 @@ export default function Analyze() {
       if (activeTab === "Job URL")
         response = await api.post("/job/url/get-data", {
           url: form.get("url"),
-        });
-      else if (activeTab === "Screenshot")
-        response = await api.post("/job/screenshot", form, {
-          headers: { "Content-Type": "multipart/form-data" },
         });
       else
         response = await api.post(
